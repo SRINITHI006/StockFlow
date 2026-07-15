@@ -1,28 +1,33 @@
 FROM node:18-alpine AS builder
 
 WORKDIR /app
-RUN apk add --no-cache openssl
 
 COPY package*.json ./
-COPY prisma ./prisma/
-
 RUN npm ci
 
 COPY . .
-
-RUN npx prisma generate
 RUN npm run build
 
-FROM node:18-alpine
+FROM nginx:alpine
 
-WORKDIR /app
-RUN apk add --no-cache openssl
+# Copy built assets from builder
+COPY --from=builder /app/dist /usr/share/nginx/html
 
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/package*.json ./
-COPY --from=builder /app/prisma ./prisma
+# Add custom Nginx configuration to support React Router
+RUN echo 'server { \
+    listen       80; \
+    server_name  localhost; \
+    location / { \
+        root   /usr/share/nginx/html; \
+        index  index.html index.htm; \
+        try_files $uri $uri/ /index.html; \
+    } \
+    error_page   500 502 503 504  /50x.html; \
+    location = /50x.html { \
+        root   /usr/share/nginx/html; \
+    } \
+}' > /etc/nginx/conf.d/default.conf
 
-EXPOSE 3000
+EXPOSE 80
 
-CMD ["npm", "start"]
+CMD ["nginx", "-g", "daemon off;"]
